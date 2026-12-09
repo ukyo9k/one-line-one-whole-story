@@ -1,44 +1,114 @@
 #!/usr/bin/env python3
 """One Line, One Whole Story — make.fun entry.
 
-Writes one complete tiny story in a single line to
-/output/entry.txt (or $OUTPUT_DIR/entry.txt).
-Python 3, standard library only.
+Builds a single 176-character story line and writes it, exactly as-is,
+to entry.txt inside the output directory.
+
+Rules the entry must satisfy:
+  * exactly one line (no embedded newlines),
+  * 1-240 characters long,
+  * ends with a full stop,
+  * carries a subject and a turn: a setup clause, then a pivot clause.
+
+Only the Python standard library is used.
 """
+
+from __future__ import annotations
 
 import os
 import sys
 
-ENTRY_LINE = (
-    "Mara kept the lighthouse burning for thirty years for a ship that never came, "
-    "and the night she finally let it go dark, the harbour lights came on one by one "
-    "to guide her home."
-)
+# --- the story -----------------------------------------------------------
+# Written as a list of clauses so the sentence is assembled, not pasted
+# as one opaque blob; the joined result is the entry, verbatim.
+
+_SETUP = "Mara kept the lighthouse burning for thirty years"
+_SETUP_TAIL = "for a ship that never came"
+_TURN = "the night she finally let it go dark"
+_RESOLUTION = "the harbour lights came on one by one to guide her home"
+
+MIN_LEN = 1
+MAX_LEN = 240
 
 
-def validate_entry(line):
-    """Check the entry line is a single valid line, 1-240 chars."""
-    if not line:
-        raise ValueError("entry line must not be blank")
-    if line != line.strip():
-        raise ValueError("entry line must not have leading or trailing whitespace")
+def assemble_story() -> str:
+    """Join the clauses into the single story line."""
+    first_half = f"{_SETUP} {_SETUP_TAIL}"
+    second_half = f"{_TURN}, {_RESOLUTION}"
+    return f"{first_half}, and {second_half}."
+
+
+def is_single_sentence(line: str) -> bool:
+    """One line, one whole story: exactly one sentence.
+
+    The only sentence-terminating period is the final character; no
+    question/exclamation marks and no mid-line period may sneak in.
+    """
+    if not line.endswith("."):
+        return False
+    body = line[:-1]
+    return "." not in body and "?" not in body and "!" not in body
+
+
+def has_subject_and_turn(line: str) -> bool:
+    """A whole story needs a subject doing something, then a pivot.
+
+    The pivot is marked by a comma-separated clause after the setup,
+    and the line must close with a full stop.
+    """
+    if not line.endswith("."):
+        return False
+    clauses = [c.strip() for c in line[:-1].split(",")]
+    if len(clauses) < 2:
+        return False
+    return all(clauses)
+
+
+def validate_entry(line: str) -> list[str]:
+    """Return a list of problems with the line; empty means it is valid."""
+    problems: list[str] = []
     if "\n" in line or "\r" in line:
-        raise ValueError("entry line must be a single line with no newline characters")
-    if len(line) > 240:
-        raise ValueError("entry line must be at most 240 characters")
-    return True
+        problems.append("entry must be a single line")
+    if not MIN_LEN <= len(line) <= MAX_LEN:
+        problems.append(
+            f"entry must be {MIN_LEN}-{MAX_LEN} chars, got {len(line)}"
+        )
+    if not has_subject_and_turn(line):
+        problems.append("entry needs a subject and a turn, ending in a period")
+    if not is_single_sentence(line):
+        problems.append("entry must be exactly one sentence")
+    return problems
 
 
-def main():
-    validate_entry(ENTRY_LINE)
-    output_dir = os.environ.get("OUTPUT_DIR", "/output")
-    os.makedirs(output_dir, exist_ok=True)
-    entry_path = os.path.join(output_dir, "entry.txt")
-    with open(entry_path, "w", encoding="utf-8", newline="") as f:
-        f.write(ENTRY_LINE)
-    print("Wrote entry to {} ({} chars)".format(entry_path, len(ENTRY_LINE)))
+def resolve_output_dir() -> str:
+    """Honour $OUTPUT_DIR when set, otherwise use /output."""
+    return os.environ.get("OUTPUT_DIR", "/output")
+
+
+def write_entry(line: str, out_dir: str) -> str:
+    """Write the line to entry.txt inside out_dir (no trailing newline).
+
+    The output folder itself is never created, removed or recreated here;
+    it is expected to exist (the harness provides it).
+    """
+    path = os.path.join(out_dir, "entry.txt")
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write(line)
+    return path
+
+
+def main(argv: list[str] | None = None) -> int:
+    line = assemble_story()
+    problems = validate_entry(line)
+    if problems:
+        for problem in problems:
+            print(f"error: {problem}", file=sys.stderr)
+        return 1
+    out_dir = resolve_output_dir()
+    path = write_entry(line, out_dir)
+    print(f"wrote {len(line)} chars to {path}")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())
